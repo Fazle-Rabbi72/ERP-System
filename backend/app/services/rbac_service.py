@@ -16,7 +16,9 @@ from app.core.query import (
     build_filters,
     build_order_by,
 )
+from app.core.security import hash_password
 from app.models.rbac import Permission, Role
+from app.models.user import User
 from app.repositories.rbac import PermissionRepository, RoleRepository
 from app.repositories.user import UserRepository
 from app.services.audit_service import record_audit
@@ -260,3 +262,80 @@ class RbacService:
             user_id=str(user_id),
             role_id=str(role_id),
         )
+
+    async def list_users_with_roles(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        pagination: PaginationParams,
+        sort: SortParams,
+        search: str | None = None,
+    ) -> tuple[list[tuple[User, list[str]]], int]:
+        order_by = build_order_by(
+            sort,
+            allowed={
+                "email": User.email,
+                "full_name": User.full_name,
+                "created_at": User.created_at,
+            },
+            default=[User.created_at.desc()],
+        )
+        filters = build_filters([FilterRule(column=User.full_name, operator="ilike", value=search)])
+        async with self._database.transaction(tenant_id) as session:
+            users, total = await UserRepository(session, tenant_id).list_all(
+                offset=pagination.offset,
+                limit=pagination.limit,
+                filters=filters,
+                order_by=order_by,
+            )
+            role_map = await RoleRepository(session, tenant_id).get_role_codes_for_users(
+                [u.id for u in users]
+            )
+            return [(u, role_map.get(u.id, [])) for u in users], total
+
+    async def create_user_with_role(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        full_name: str,
+        email: str,
+        password: str,
+        role_code: str,
+    ) -> tuple[User, list[str]]:
+        cleaned_email = email.strip().lower()
+        cleaned_role = role_code.strip().lower()
+        async with self._database.transaction(tenant_id) as session:
+            user_repo = UserRepository(session, tenant_id)
+            role_repo = RoleRepository(session, tenant_id)
+            if await user_repo.get_by_email(cleaned_email) is not None:
+                raise ConflictError("A user with this email already exists in your company.")
+            role = await role_repo.get_by_code(cleaned_role)
+            if role is None:
+                raise NotFoundError(f"Role '{cleaned_role}' not found.")
+
+            created = await user_repo.create(
+                User(
+                    tenant_id=tenant_id,
+                    email=cleaned_email,
+                    full_name=full_name.strip(),
+                    password_hash=hash_password(password),
+                    is_active=True,
+                ),
+                actor_id=actor_id,
+            )
+            await role_repo.assign_to_user(created.id, role.id, actor_id=actor_id)
+            await record_audit(
+                session,
+                tenant_id=tenant_id,
+                actor_id=actor_id,
+                action="rbac.user.created",
+                resource_type="user",
+                resource_id=created.id,
+                after_data={
+                    "email": created.email,
+                    "full_name": created.full_name,
+                    "role_code": role.code,
+                },
+            )
+            return created, [role.code]

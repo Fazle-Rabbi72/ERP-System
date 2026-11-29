@@ -142,3 +142,26 @@ class RoleRepository(BaseRepository[Role]):
             return False
         await ur_repo.soft_delete(existing, actor_id=actor_id)
         return True
+
+    async def get_role_codes_for_users(
+        self, user_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, list[str]]:
+        if not user_ids:
+            return {}
+        stmt = (
+            select(UserRole.user_id, Role.code)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                UserRole.tenant_id == self._tenant_id,
+                UserRole.is_deleted.is_(False),
+                UserRole.user_id.in_(user_ids),
+                Role.tenant_id == self._tenant_id,
+                Role.is_deleted.is_(False),
+            )
+            .order_by(Role.code.asc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        mapping: dict[uuid.UUID, list[str]] = {uid: [] for uid in user_ids}
+        for uid, code in rows:
+            mapping.setdefault(uid, []).append(str(code))
+        return mapping

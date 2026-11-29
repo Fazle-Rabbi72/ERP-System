@@ -13,12 +13,32 @@ from app.schemas.auth import (
     MfaEnableRequest,
     MfaSetupResponse,
     RefreshRequest,
+    RegisterTenantRequest,
     TokenResponse,
     UserResponse,
 )
 from app.services.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def register_tenant(
+    body: RegisterTenantRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> TokenResponse:
+    pair = await service.register_tenant(
+        company_name=body.company_name,
+        tenant_code=body.tenant_code,
+        full_name=body.full_name,
+        email=str(body.email),
+        password=body.password,
+    )
+    return TokenResponse(
+        access_token=pair.access_token,
+        refresh_token=pair.refresh_token,
+        expires_in=pair.expires_in,
+    )
 
 
 @router.post("/login", response_model=TokenResponse)

@@ -7,6 +7,19 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
+class RegisterTenantRequest(BaseModel):
+    company_name: str = Field(min_length=2, max_length=255)
+    tenant_code: str = Field(
+        min_length=2,
+        max_length=64,
+        pattern=r"^[a-z0-9][a-z0-9-]*$",
+        description="Unique URL-safe company code, e.g. rahim-traders",
+    )
+    full_name: str = Field(min_length=2, max_length=255)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=256)
+
+
 class LoginRequest(BaseModel):
     tenant_code: str | None = Field(
         default=None,

@@ -23,6 +23,7 @@
     "vatMushak": "VAT & Mushak",
     "employees": "Employees",
     "payroll": "Payroll Runs",
+    "users": "Users & Access",
     "auditLogs": "Audit Logs",
     "more": "Menu"
   },
@@ -40,6 +41,18 @@
     "feature1": "Double-entry accounting with an immutable audit trail",
     "feature2": "Configurable VAT, TDS and Mushak reporting",
     "feature3": "Role-based access with tenant-level data isolation",
+    "feature4": "Self-service company sign-up & multi-user team roles",
+    "signInTab": "Sign In",
+    "registerTab": "Create Company Account",
+    "registerTitle": "Create your company ERP account",
+    "registerSubtitle": "Set up an isolated workspace with Bangladeshi Chart of Accounts in seconds",
+    "companyName": "Company Name",
+    "companyNamePlaceholder": "e.g. Rahim Traders Ltd.",
+    "tenantCodeHint": "Lowercase letters, numbers, and hyphens — your team will use this code to sign in.",
+    "fullName": "Your Full Name",
+    "passwordMinHint": "Minimum 8 characters",
+    "createAccountBtn": "Create Company Account",
+    "creatingAccount": "Creating workspace...",
     "title": "Sign in to Nexzen ERP",
     "subtitle": "Secure enterprise resource planning for Bangladeshi businesses",
     "tenantCode": "Company Code",
@@ -54,6 +67,10 @@
     "validation": {
       "email": "Enter a valid email address",
       "password": "Password is required",
+      "passwordMin": "Password must be at least 8 characters",
+      "companyName": "Enter your company name",
+      "tenantCode": "Use lowercase letters, numbers, and hyphens (min 2 chars)",
+      "fullName": "Enter your full name",
       "otp": "OTP must be 6 digits"
     }
   },
@@ -361,6 +378,18 @@
     "emptyTitle": "No posted financial activity yet",
     "emptyDesc": "Post journals, sales invoices, purchase bills, or payroll runs to generate financial statements.",
     "loadError": "Could not load financial statement"
+  },
+  "users": {
+    "title": "Users & Access",
+    "subtitle": "Add team members (Accountants, Auditors, Viewers) inside your company",
+    "newUser": "Add Team User",
+    "howItWorks": "Create user accounts for your colleagues here. They can sign in on the Login page using your Company Code and the email/password you set.",
+    "role": "Role",
+    "saveUser": "Create User",
+    "listTitle": "Company Users",
+    "emptyTitle": "No users found",
+    "emptyDesc": "Add your first team user above.",
+    "loadError": "Could not load company users"
   },
   "audit": {
     "title": "Immutable Audit Logs",

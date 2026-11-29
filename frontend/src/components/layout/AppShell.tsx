@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   ShoppingCart,
   Truck,
+  UserCog,
   Users,
   Warehouse,
   X,
@@ -150,6 +151,12 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: "navGroup.system",
     items: [
+      {
+        to: "/users",
+        labelKey: "nav.users",
+        icon: UserCog,
+        permission: "users.read",
+      },
       {
         to: "/audit-logs",
         labelKey: "nav.auditLogs",

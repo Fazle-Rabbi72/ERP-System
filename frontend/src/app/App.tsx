@@ -20,6 +20,7 @@ import { SuppliersPage } from "@/features/purchase/SuppliersPage";
 import { FinancialStatementsPage } from "@/features/reports/FinancialStatementsPage";
 import { CustomersPage } from "@/features/sales/CustomersPage";
 import { InvoicesPage } from "@/features/sales/InvoicesPage";
+import { UsersPage } from "@/features/users/UsersPage";
 import { VatMushakPage } from "@/features/vat/VatMushakPage";
 
 const queryClient = new QueryClient({
@@ -81,6 +82,7 @@ export function App(): React.JSX.Element {
             <Route path="/vat/mushak" element={<VatMushakPage />} />
             <Route path="/hr/employees" element={<EmployeesPage />} />
             <Route path="/hr/payroll" element={<PayrollPage />} />
+            <Route path="/users" element={<UsersPage />} />
             <Route path="/audit-logs" element={<AuditLogsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -10,6 +10,8 @@ from app.core.permissions import (
     PERM_RBAC_ROLES_READ,
     PERM_RBAC_ROLES_WRITE,
     PERM_RBAC_USERS_ASSIGN,
+    PERM_USERS_READ,
+    PERM_USERS_WRITE,
 )
 from app.core.query import PaginationParams, SortParams, get_pagination_params, get_sort_params
 from app.core.security import TokenPayload
@@ -19,6 +21,8 @@ from app.schemas.rbac import (
     PermissionResponse,
     RoleCreateRequest,
     RoleResponse,
+    TenantUserCreateRequest,
+    TenantUserResponse,
 )
 from app.services.rbac_service import RbacService
 
@@ -132,4 +136,65 @@ async def revoke_role(
         actor_id=auth.sub,
         user_id=user_id,
         role_id=role_id,
+    )
+
+
+@router.get("/users", response_model=PaginatedResponse[TenantUserResponse])
+async def list_tenant_users(
+    *,
+    auth: Annotated[TokenPayload, Depends(require_permission(PERM_USERS_READ))],
+    service: Annotated[RbacService, Depends(get_rbac_service)],
+    pagination: Annotated[PaginationParams, Depends(get_pagination_params)],
+    sort: Annotated[SortParams, Depends(get_sort_params)],
+    search: Annotated[str | None, Query(max_length=128)] = None,
+) -> PaginatedResponse[TenantUserResponse]:
+    pairs, total = await service.list_users_with_roles(
+        tenant_id=auth.tenant_id,
+        pagination=pagination,
+        sort=sort,
+        search=search,
+    )
+    return PaginatedResponse[TenantUserResponse].create(
+        items=[
+            TenantUserResponse(
+                id=u.id,
+                email=u.email,
+                full_name=u.full_name,
+                is_active=u.is_active,
+                mfa_enabled=u.mfa_enabled,
+                roles=roles,
+                last_login_at=u.last_login_at,
+                created_at=u.created_at,
+            )
+            for u, roles in pairs
+        ],
+        total=total,
+        page=pagination.page,
+        page_size=pagination.page_size,
+    )
+
+
+@router.post("/users", response_model=TenantUserResponse, status_code=status.HTTP_201_CREATED)
+async def create_tenant_user(
+    body: TenantUserCreateRequest,
+    auth: Annotated[TokenPayload, Depends(require_permission(PERM_USERS_WRITE))],
+    service: Annotated[RbacService, Depends(get_rbac_service)],
+) -> TenantUserResponse:
+    u, roles = await service.create_user_with_role(
+        tenant_id=auth.tenant_id,
+        actor_id=auth.sub,
+        full_name=body.full_name,
+        email=str(body.email),
+        password=body.password,
+        role_code=body.role_code,
+    )
+    return TenantUserResponse(
+        id=u.id,
+        email=u.email,
+        full_name=u.full_name,
+        is_active=u.is_active,
+        mfa_enabled=u.mfa_enabled,
+        roles=roles,
+        last_login_at=u.last_login_at,
+        created_at=u.created_at,
     )

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class PermissionResponse(BaseModel):
@@ -37,3 +37,21 @@ class EffectivePermissionsResponse(BaseModel):
     user_id: uuid.UUID
     tenant_id: uuid.UUID
     permissions: list[str]
+
+
+class TenantUserCreateRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=256)
+    role_code: str = Field(default="viewer", min_length=2, max_length=64)
+
+
+class TenantUserResponse(BaseModel):
+    id: uuid.UUID
+    email: EmailStr
+    full_name: str
+    is_active: bool
+    mfa_enabled: bool
+    roles: list[str]
+    last_login_at: datetime | None
+    created_at: datetime

@@ -13,6 +13,7 @@ from app.core.exceptions import (
     AuthenticationError,
     BadRequestError,
     BusinessRuleError,
+    ConflictError,
     NotFoundError,
     RateLimitError,
 )
@@ -33,9 +34,13 @@ from app.core.security import (
 from app.models.refresh_token import RefreshToken
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.repositories.rbac import RoleRepository
 from app.repositories.refresh_token import RefreshTokenRepository
+from app.repositories.tenant import TenantRepository
 from app.repositories.user import UserRepository
+from app.services.accounting_service import AccountingService
 from app.services.audit_service import record_audit
+from app.services.rbac_service import seed_tenant_rbac
 
 logger = get_logger(__name__)
 
@@ -369,3 +374,85 @@ class AuthService:
             )
         logger.info("mfa_disabled", tenant_id=str(payload.tenant_id), user_id=str(payload.sub))
         return updated
+
+    async def register_tenant(
+        self,
+        *,
+        company_name: str,
+        tenant_code: str,
+        full_name: str,
+        email: str,
+        password: str,
+    ) -> TokenPair:
+        """Self-service SaaS company registration: creates Tenant, RBAC, COA, and Admin user."""
+        if self._settings.deployment_mode == "onprem":
+            raise BusinessRuleError(
+                "Self-service company registration is disabled in on-premise mode."
+            )
+
+        cleaned_code = tenant_code.strip().lower()
+        cleaned_email = email.strip().lower()
+
+        async with self._database.transaction(None) as session:
+            await session.execute(
+                text("SELECT set_config('app.lookup_tenant_code', :code, true)"),
+                {"code": cleaned_code},
+            )
+            existing = (
+                await session.execute(select(Tenant.id).where(Tenant.code == cleaned_code))
+            ).scalar_one_or_none()
+            if existing is not None:
+                raise ConflictError(f"Company code '{cleaned_code}' is already registered.")
+
+        tenant_id = uuid.uuid4()
+        now = datetime.now(UTC)
+
+        async with self._database.transaction(tenant_id) as session:
+            await TenantRepository(session, tenant_id).create(
+                Tenant(
+                    id=tenant_id,
+                    tenant_id=tenant_id,
+                    code=cleaned_code,
+                    name=company_name.strip(),
+                    is_active=True,
+                )
+            )
+            roles = await seed_tenant_rbac(session, tenant_id)
+            user_repo = UserRepository(session, tenant_id)
+            admin_user = await user_repo.create(
+                User(
+                    tenant_id=tenant_id,
+                    email=cleaned_email,
+                    full_name=full_name.strip(),
+                    password_hash=hash_password(password),
+                    is_active=True,
+                    last_login_at=now,
+                )
+            )
+            await RoleRepository(session, tenant_id).assign_to_user(
+                admin_user.id, roles["tenant_admin"].id, actor_id=admin_user.id
+            )
+            refresh_repo = RefreshTokenRepository(session, tenant_id)
+            pair, _ = await self._mint_and_store_tokens(
+                user=admin_user,
+                refresh_repo=refresh_repo,
+            )
+            await record_audit(
+                session,
+                tenant_id=tenant_id,
+                actor_id=admin_user.id,
+                action="auth.tenant.registered",
+                resource_type="tenant",
+                resource_id=tenant_id,
+                after_data={
+                    "tenant_code": cleaned_code,
+                    "company_name": company_name.strip(),
+                    "admin_email": cleaned_email,
+                },
+            )
+
+        await AccountingService(self._database).seed_default_coa(
+            tenant_id=tenant_id, actor_id=admin_user.id
+        )
+        logger.info("tenant_registered", tenant_id=str(tenant_id), code=cleaned_code)
+        return pair
