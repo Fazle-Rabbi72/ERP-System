@@ -49,6 +49,9 @@ export function PayrollPage(): React.JSX.Element {
   const [deductionsAccId, setDeductionsAccId] = React.useState("");
   const [postError, setPostError] = React.useState<string | null>(null);
 
+  const postCardRef = React.useRef<HTMLDivElement | null>(null);
+  const payslipCardRef = React.useRef<HTMLDivElement | null>(null);
+
   const runsQuery = useQuery({
     queryKey: ["hr", "payroll-runs"],
     queryFn: ({ signal }) =>
@@ -79,7 +82,41 @@ export function PayrollPage(): React.JSX.Element {
     enabled: Boolean(accessToken) && Boolean(postingRun),
   });
 
-  const ledgerAccounts = (accountsQuery.data?.items ?? []).filter((a) => !a.is_group && a.is_active);
+  const ledgerAccounts = React.useMemo(
+    () => (accountsQuery.data?.items ?? []).filter((a) => !a.is_group && a.is_active),
+    [accountsQuery.data],
+  );
+
+  // Auto-preselect standard BD COA accounts (5200 Salaries, 1120 Bank, 2210 Payable) when opening Post panel
+  React.useEffect(() => {
+    if (!postingRun || ledgerAccounts.length === 0) return;
+    if (!salaryExpenseAccId) {
+      const sal =
+        ledgerAccounts.find((a) => a.code === "5200") ??
+        ledgerAccounts.find((a) => a.account_type === "expense");
+      if (sal) setSalaryExpenseAccId(sal.id);
+    }
+    if (!paymentAccId) {
+      const pay =
+        ledgerAccounts.find((a) => a.code === "1120") ??
+        ledgerAccounts.find((a) => a.code === "1110") ??
+        ledgerAccounts.find((a) => a.account_type === "asset");
+      if (pay) setPaymentAccId(pay.id);
+    }
+    if (!deductionsAccId) {
+      const ded =
+        ledgerAccounts.find((a) => a.code === "2210") ??
+        ledgerAccounts.find((a) => a.account_type === "liability");
+      if (ded) setDeductionsAccId(ded.id);
+    }
+  }, [postingRun, ledgerAccounts, salaryExpenseAccId, paymentAccId, deductionsAccId]);
+
+  // Smoothly bring the Post-to-GL form into view whenever a payroll run is chosen for posting
+  React.useEffect(() => {
+    if (postingRun && postCardRef.current) {
+      postCardRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [postingRun]);
 
   const createRunMutation = useMutation({
     mutationFn: () =>
@@ -120,6 +157,8 @@ export function PayrollPage(): React.JSX.Element {
       setPostingRun(null);
       setPostError(null);
       void queryClient.invalidateQueries({ queryKey: ["hr", "payroll-runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["accounting"] });
       if (postedId) {
         void queryClient.invalidateQueries({ queryKey: ["hr", "payroll-run", postedId] });
       }
@@ -228,94 +267,113 @@ export function PayrollPage(): React.JSX.Element {
       ) : null}
 
       {postingRun && canPost ? (
-        <Card className="border-primary/40 print:hidden">
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>
-              {t("hr.postPayrollTitle")} — {postingRun.run_no}
-            </CardTitle>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setPostingRun(null);
-              }}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handlePostSubmit} className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-1">
-                <Label htmlFor="sal-exp-acc">{t("hr.salaryExpenseAccount")}</Label>
-                <select
-                  id="sal-exp-acc"
-                  required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={salaryExpenseAccId}
-                  onChange={(e) => {
-                    setSalaryExpenseAccId(e.target.value);
-                  }}
-                >
-                  <option value="">-- Select --</option>
-                  {ledgerAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.code} — {acc.name}
-                    </option>
-                  ))}
-                </select>
+        <div ref={postCardRef} className="print:hidden">
+          <Card className="border-primary ring-2 ring-primary/15">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>
+                  {t("hr.postPayrollTitle")} — {postingRun.run_no}
+                </CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("hr.grossSalary")}: {formatBDT(postingRun.total_gross, { banglaDigits })} ·{" "}
+                  {t("hr.deductions")}: {formatBDT(postingRun.total_deductions, { banglaDigits })} ·{" "}
+                  {t("hr.netSalary")}: {formatBDT(postingRun.total_net_pay, { banglaDigits })}
+                </p>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="sal-pay-acc">{t("hr.paymentAccount")}</Label>
-                <select
-                  id="sal-pay-acc"
-                  required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={paymentAccId}
-                  onChange={(e) => {
-                    setPaymentAccId(e.target.value);
-                  }}
-                >
-                  <option value="">-- Select --</option>
-                  {ledgerAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.code} — {acc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="sal-ded-acc">{t("hr.deductionsAccount")}</Label>
-                <select
-                  id="sal-ded-acc"
-                  required={Number(postingRun.total_deductions) > 0}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={deductionsAccId}
-                  onChange={(e) => {
-                    setDeductionsAccId(e.target.value);
-                  }}
-                >
-                  <option value="">-- Select --</option>
-                  {ledgerAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.code} — {acc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center justify-end gap-2 sm:col-span-3">
-                {postError ? <p className="text-sm text-destructive">{postError}</p> : null}
-                <Button type="submit" disabled={postRunMutation.isPending}>
-                  {t("sales.postToGl")}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPostingRun(null);
+                }}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handlePostSubmit} className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label htmlFor="sal-exp-acc">{t("hr.salaryExpenseAccount")}</Label>
+                  <select
+                    id="sal-exp-acc"
+                    required
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={salaryExpenseAccId}
+                    onChange={(e) => {
+                      setSalaryExpenseAccId(e.target.value);
+                    }}
+                  >
+                    <option value="">-- Select --</option>
+                    {ledgerAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.code} — {acc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="sal-pay-acc">{t("hr.paymentAccount")}</Label>
+                  <select
+                    id="sal-pay-acc"
+                    required
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={paymentAccId}
+                    onChange={(e) => {
+                      setPaymentAccId(e.target.value);
+                    }}
+                  >
+                    <option value="">-- Select --</option>
+                    {ledgerAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.code} — {acc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="sal-ded-acc">{t("hr.deductionsAccount")}</Label>
+                  <select
+                    id="sal-ded-acc"
+                    required={Number(postingRun.total_deductions) > 0}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={deductionsAccId}
+                    onChange={(e) => {
+                      setDeductionsAccId(e.target.value);
+                    }}
+                  >
+                    <option value="">-- Select --</option>
+                    {ledgerAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.code} — {acc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center justify-end gap-2 sm:col-span-3">
+                  {postError ? <p className="text-sm text-destructive">{postError}</p> : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPostingRun(null);
+                    }}
+                  >
+                    {t("accounting.cancel")}
+                  </Button>
+                  <Button type="submit" disabled={postRunMutation.isPending}>
+                    {postRunMutation.isPending ? "..." : t("sales.postToGl")}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
       ) : null}
 
       {/* Selected Payroll Run Payslips Detail */}
       {selectedRunId ? (
-        <Card className="border-primary/40">
+        <div ref={payslipCardRef}>
+          <Card className="border-primary/40">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
               <FileText className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -428,6 +486,7 @@ export function PayrollPage(): React.JSX.Element {
             ) : null}
           </CardContent>
         </Card>
+        </div>
       ) : null}
 
       <Card className="print:hidden">
@@ -491,6 +550,12 @@ export function PayrollPage(): React.JSX.Element {
                             size="sm"
                             onClick={() => {
                               setSelectedRunId(run.id);
+                              setTimeout(() => {
+                                payslipCardRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "start",
+                                });
+                              }, 50);
                             }}
                           >
                             {t("hr.viewPayslips")}
@@ -499,7 +564,14 @@ export function PayrollPage(): React.JSX.Element {
                             <Button
                               size="sm"
                               onClick={() => {
+                                setPostError(null);
                                 setPostingRun(run);
+                                setTimeout(() => {
+                                  postCardRef.current?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "center",
+                                  });
+                                }, 50);
                               }}
                             >
                               {t("sales.postToGl")}
